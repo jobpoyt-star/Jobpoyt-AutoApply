@@ -1,0 +1,10 @@
+project_id = "copmuhvafdlrzdbwhsir"
+
+[functions.auto-apply-api]
+verify_jwt = true
+
+[functions.auto-apply-worker]
+verify_jwt = true
+
+[functions.auto-apply-submission-worker]
+verify_jwt = true
