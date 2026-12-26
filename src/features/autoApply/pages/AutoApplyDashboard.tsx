@@ -36,7 +36,6 @@ import {
   LinkOff,
   Refresh,
   WorkOutline,
-  Tune,
 } from '@mui/icons-material';
 import { AutoApplyLayout } from '../../../components/AutoApplyLayout';
 import { OnboardingStepper } from '../components/OnboardingStepper';
@@ -1029,7 +1028,32 @@ const AutoApplyDashboard: React.FC<AutoApplyDashboardProps> = ({ userId, onSignO
     ['Manual Apply Required', backendStats.manual_apply_required],
     ['Failed Applications', backendStats.failed_applications],
   ] as const;
-
+  const connectedPlatformCount = Object.values(backendConnections)
+    .filter((connection) => connection.status === 'CONNECTED').length;
+  const latestDiscoveryTimestamp = [
+    backgroundDiscovery.lastSuccessAt,
+    ...backendPlatforms.map((platform) => platform.discoveryHealth?.last_success_at || null),
+  ]
+    .filter((value): value is string => Boolean(value))
+    .map((value) => Date.parse(value))
+    .filter((value) => Number.isFinite(value))
+    .reduce<number | null>((latest, value) => latest === null || value > latest ? value : latest, null);
+  const lastSyncLabel = latestDiscoveryTimestamp === null
+    ? 'Not synced yet'
+    : new Date(latestDiscoveryTimestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const nextRunLabel = backgroundDiscovery.enabled
+    && !backgroundDiscovery.paused
+    && dataProcessingConsented
+    && backgroundDiscoveryAvailable
+    && backgroundDiscovery.nextRunAt
+    ? new Date(backgroundDiscovery.nextRunAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    : 'Not scheduled';
+  const autoApplyPreferenceLabel = candidateAutoApplyPaused
+    && candidateAutoApplyEnabled
+    ? 'Auto preference paused'
+    : candidateAutoApplyEnabled
+      ? 'Auto preference on'
+      : 'Manual review mode';
   const emptyMessage = tabs[tab] === 'Overview'
     ? 'No recent AI Auto Apply activity is available yet.'
     : `No ${tabs[tab].toLowerCase()} are available yet.`;
@@ -1050,6 +1074,15 @@ const AutoApplyDashboard: React.FC<AutoApplyDashboardProps> = ({ userId, onSignO
                 : backgroundDiscovery.status === 'SCHEDULED'
                   ? 'Scheduled'
                   : 'Waiting for first scheduled run';
+  const latestDiscoveryStatus = !backgroundDiscovery.enabled
+    ? 'Discovery off'
+    : backgroundDiscovery.paused
+      ? 'Discovery paused'
+      : !dataProcessingConsented
+        ? 'Consent needed'
+        : !backgroundDiscoveryAvailable
+          ? 'Service unavailable'
+          : backgroundDiscoveryStatusLabel;
 
   return (
     <AutoApplyLayout onSignOut={onSignOut}>
@@ -1070,27 +1103,48 @@ const AutoApplyDashboard: React.FC<AutoApplyDashboardProps> = ({ userId, onSignO
                   <Avatar sx={{ bgcolor: 'primary.main', width: 44, height: 44 }}><AutoAwesome /></Avatar>
                   <Chip label="Premium" color="primary" size="small" />
                 </Stack>
-                <Typography variant="h4" sx={{ fontWeight: 900 }}>AI Auto Apply</Typography>
-                <Typography color="text.secondary" sx={{ mt: 0.75 }}>Your AI-powered job application assistant.</Typography>
+                <Typography variant="h4" sx={{ fontWeight: 900 }}>Your job search, in motion.</Typography>
+                <Typography color="text.secondary" sx={{ mt: 0.75, maxWidth: 540 }}>
+                  Discover relevant roles, understand your matches, and keep every application organized.
+                </Typography>
               </Box>
-              <Box sx={{ minWidth: { md: 280 } }}>
-                <Stack direction="row" spacing={1} sx={{ mb: 1.5 }}>
-                  <Chip label={onboardingStatus === 'COMPLETED' ? 'Profile Ready' : 'Not Set Up'} variant="outlined" />
-                  <Chip label="Automation Paused" color="warning" variant="outlined" />
+              <Box sx={{ minWidth: { md: 300 } }}>
+                <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 1.5 }}>
+                  <Chip
+                    label={onboardingStatus === 'COMPLETED' ? 'Profile ready' : 'Complete your profile'}
+                    color={onboardingStatus === 'COMPLETED' ? 'success' : 'default'}
+                    variant="outlined"
+                  />
+                  <Chip
+                    label={latestDiscoveryStatus}
+                    color={backgroundDiscovery.enabled && !backgroundDiscovery.paused && dataProcessingConsented && backgroundDiscoveryAvailable
+                      ? 'success'
+                      : backgroundDiscovery.enabled
+                        ? 'warning'
+                        : 'default'}
+                    variant="outlined"
+                  />
                 </Stack>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                   <Button variant="contained" startIcon={<Bolt />} onClick={() => setOnboardingOpen(true)}>
                     {onboardingStatus === 'COMPLETED' ? 'Review Setup' : 'Setup Auto Apply'}
                   </Button>
-                  <Button variant="outlined" startIcon={<Tune />} onClick={() => setTab(tabs.indexOf('Settings'))}>Manage Preferences</Button>
+                  <Button
+                    variant="outlined"
+                    startIcon={<WorkOutline />}
+                    onClick={() => setTab(tabs.indexOf('Matched Jobs'))}
+                  >
+                    Explore jobs
+                  </Button>
                 </Stack>
               </Box>
             </Stack>
             <Divider sx={{ my: 2.5 }} />
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 1.5, sm: 4 }}>
-              <Typography variant="body2"><strong>Platforms:</strong> 0 connected</Typography>
-              <Typography variant="body2"><strong>Last sync:</strong> Unavailable</Typography>
-              <Typography variant="body2"><strong>Next run:</strong> Not scheduled</Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 1.5, sm: 4 }} useFlexGap flexWrap="wrap">
+              <Typography variant="body2"><strong>{connectedPlatformCount}</strong> connected platforms</Typography>
+              <Typography variant="body2"><strong>Last discovery:</strong> {lastSyncLabel}</Typography>
+              <Typography variant="body2"><strong>Next discovery:</strong> {nextRunLabel}</Typography>
+              <Typography variant="body2" color="text.secondary">{autoApplyPreferenceLabel} · preferences never submit an application by themselves</Typography>
             </Stack>
           </CardContent>
         </Card>
@@ -1099,11 +1153,11 @@ const AutoApplyDashboard: React.FC<AutoApplyDashboardProps> = ({ userId, onSignO
           <Grid container spacing={2} sx={{ mb: 3 }}>
             {statistics.map(([label, value]) => (
               <Grid item xs={12} sm={6} md={4} lg={2} key={label}>
-                <Card sx={{ height: '100%', borderRadius: 3 }}>
-                  <CardContent>
+                <Card sx={{ height: '100%', borderRadius: 3, transition: 'transform .18s ease, box-shadow .18s ease', '&:hover': { transform: 'translateY(-2px)', boxShadow: '0 12px 28px rgba(26,31,56,.08)' } }}>
+                  <CardContent sx={{ p: 2.25, '&:last-child': { pb: 2.25 } }}>
                     <Typography variant="body2" color="text.secondary">{label}</Typography>
-                    <Typography variant="h4" sx={{ mt: 1, fontWeight: 900 }}>{value}</Typography>
-                    <Typography variant="caption" color="text.secondary">Live data features remain disabled</Typography>
+                    <Typography variant="h4" sx={{ mt: 1.25, fontWeight: 850, color: 'text.primary' }}>{value}</Typography>
+                    <Typography variant="caption" color="text.secondary">Account activity</Typography>
                   </CardContent>
                 </Card>
               </Grid>
@@ -1531,7 +1585,9 @@ const AutoApplyDashboard: React.FC<AutoApplyDashboardProps> = ({ userId, onSignO
                   <Card variant="outlined" sx={{ borderRadius: 3 }}>
                     <CardContent>
                       <Typography variant="h6" sx={{ fontWeight: 800, mb: 2 }}>Automation Preferences</Typography>
-                      <FormControlLabel control={<Switch checked={false} disabled />} label="Auto Apply enabled (not operational)" />
+                      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                        An automation preference never submits an application by itself. Candidate consent, review requirements, and backend eligibility checks still apply.
+                      </Typography>
                       <Typography variant="body2" sx={{ mt: 2 }}>Minimum matching score: {settings.minimumMatchScore}%</Typography>
                       <Slider value={settings.minimumMatchScore} min={50} max={100} onChange={(_, value) => setSettings((current) => ({ ...current, minimumMatchScore: value as number }))} />
                       <TextField
